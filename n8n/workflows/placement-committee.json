@@ -1,0 +1,123 @@
+{
+  "name": "EPS | Placement Committee Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eps-events",
+        "responseMode": "onReceived"
+      },
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.trigger }}",
+              "operation": "equal",
+              "value2": "placement.committee_required"
+            }
+          ]
+        }
+      },
+      "name": "Is Placement Committee?",
+      "type": "n8n-nodes-base.if",
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/placements?id=eq.{{ $json.data.placement_id }}&select=*,child:children(*)",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" }
+          ]
+        }
+      },
+      "name": "Fetch Placement Details",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/users?tenant_id=eq.{{ $json.tenant_id }}&role=in.(admin,manager,committee_member)",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" }
+          ]
+        }
+      },
+      "name": "Fetch Committee Members",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/notifications",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "Prefer", "value": "return=minimal" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"tenant_id\": \"{{ $json.tenant_id }}\", \"user_id\": \"{{ $item.id }}\", \"title\": \"Commission de placement convoquée\", \"message\": \"Une commission de placement a été convoquée. Votre présence est requise.\", \"notification_type\": \"committee_scheduled\", \"action_url\": \"/dashboard/committees\", \"priority\": \"high\" }"
+            }
+          ]
+        }
+      },
+      "name": "Notify Each Member",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/placements?id=eq.{{ $json.data.placement_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"status\": \"pending_committee\" }"
+            }
+          ]
+        }
+      },
+      "name": "Update Placement Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1250, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": { "main": [[{ "node": "Is Placement Committee?", "type": "main", "index": 0 }]] },
+    "Is Placement Committee?": { "main": [[{ "node": "Fetch Placement Details", "type": "main", "index": 0 }]] },
+    "Fetch Placement Details": { "main": [[{ "node": "Fetch Committee Members", "type": "main", "index": 0 }]] },
+    "Fetch Committee Members": { "main": [[{ "node": "Notify Each Member", "type": "main", "index": 0 }]] },
+    "Notify Each Member": { "main": [[{ "node": "Update Placement Status", "type": "main", "index": 0 }]] }
+  }
+}

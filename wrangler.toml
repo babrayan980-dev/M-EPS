@@ -1,0 +1,10 @@
+name = "eps-bab-ray-an"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Cloudflare Pages deployment — assets served from .open-next/assets
+# _worker.js placed inside by the pages:build script handles SSR
+pages_build_output_dir = ".open-next/assets"
+
+[vars]
+NEXT_PUBLIC_APP_NAME = "EPS Bab-Ray-An"
