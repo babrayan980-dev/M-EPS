@@ -1,0 +1,95 @@
+{
+  "name": "EPS | Task Due Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 9 * * *" }]
+        }
+      },
+      "name": "Daily 9am Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/tasks?status=in.(todo,in_progress)&due_date=lte.{{ $today }}&assigned_to=not.is.null&select=*,assignee:users!tasks_assigned_to_fkey(id,full_name,email),child:children(first_name,last_name)",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" }
+          ]
+        }
+      },
+      "name": "Fetch Due Tasks",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [450, 300]
+    },
+    {
+      "parameters": { "batchSize": 1 },
+      "name": "Split Tasks",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/notifications",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"tenant_id\": \"{{ $json.tenant_id }}\", \"user_id\": \"{{ $json.assigned_to }}\", \"title\": \"Tâche en retard\", \"message\": \"La tâche '{{ $json.title }}' est échue. Veuillez la traiter.\", \"notification_type\": \"task_due\", \"related_task_id\": \"{{ $json.id }}\", \"action_url\": \"/dashboard/tasks\", \"priority\": \"{{ $json.priority }}\" }"
+            }
+          ]
+        }
+      },
+      "name": "In-App Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "api-key", "value": "={{ $env.BREVO_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"sender\": {\n    \"email\": \"{{ $env.BREVO_SENDER_EMAIL }}\",\n    \"name\": \"EPS Bab-Ray-An\"\n  },\n  \"to\": [{\n    \"email\": \"{{ $json.assignee.email }}\",\n    \"name\": \"{{ $json.assignee.full_name }}\"\n  }],\n  \"subject\": \"⏰ Tâche en retard — {{ $json.title }}\",\n  \"htmlContent\": \"<div style='font-family:sans-serif;max-width:600px;margin:0 auto;'><div style='background:#dc2626;padding:16px 20px;border-radius:10px;margin-bottom:20px;'><p style='margin:0;color:white;font-size:15px;font-weight:700;'>⏰ Tâche en retard</p></div><p>Bonjour <strong>{{ $json.assignee.full_name }}</strong>,</p><p>La tâche suivante est échue et nécessite votre attention :</p><table style='width:100%;border-collapse:collapse;margin:16px 0;'><tr><td style='padding:8px;border-bottom:1px solid #f1f5f9;color:#64748b;width:140px;'>Tâche</td><td style='padding:8px;border-bottom:1px solid #f1f5f9;font-weight:600;'>{{ $json.title }}</td></tr><tr><td style='padding:8px;border-bottom:1px solid #f1f5f9;color:#64748b;'>Échéance</td><td style='padding:8px;border-bottom:1px solid #f1f5f9;font-weight:600;color:#dc2626;'>{{ $json.due_date }}</td></tr>{{ $json.child ? '<tr><td style=\\'padding:8px;border-bottom:1px solid #f1f5f9;color:#64748b;\\'>Enfant</td><td style=\\'padding:8px;border-bottom:1px solid #f1f5f9;\\'>'+$json.child.first_name+' '+$json.child.last_name+'</td></tr>' : '' }}</table><a href='{{ $env.APP_URL }}/dashboard/tasks' style='display:inline-block;background:#2563eb;color:white;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;margin-top:16px;'>Traiter la tâche</a><p style='color:#94a3b8;font-size:12px;margin-top:24px;'>EPS Bab-Ray-An — Données confidentielles</p></div>\",\n  \"tags\": [\"task\", \"overdue\"]\n}"
+      },
+      "name": "Send Overdue Email via Brevo",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 400]
+    }
+  ],
+  "connections": {
+    "Daily 9am Trigger": { "main": [[{ "node": "Fetch Due Tasks", "type": "main", "index": 0 }]] },
+    "Fetch Due Tasks": { "main": [[{ "node": "Split Tasks", "type": "main", "index": 0 }]] },
+    "Split Tasks": {
+      "main": [
+        [
+          { "node": "In-App Notification", "type": "main", "index": 0 },
+          { "node": "Send Overdue Email via Brevo", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  }
+}
