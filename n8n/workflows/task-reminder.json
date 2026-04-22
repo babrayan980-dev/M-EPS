@@ -1,0 +1,68 @@
+{
+  "name": "EPS | Task Due Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 9 * * *" }]
+        }
+      },
+      "name": "Daily 9am Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/tasks?status=in.(todo,in_progress)&due_date=lte.{{ $today }}&assigned_to=not.is.null&select=*",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" }
+          ]
+        }
+      },
+      "name": "Fetch Due Tasks",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [450, 300]
+    },
+    {
+      "parameters": { "batchSize": 1 },
+      "name": "Split Tasks",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/notifications",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"tenant_id\": \"{{ $json.tenant_id }}\", \"user_id\": \"{{ $json.assigned_to }}\", \"title\": \"Tâche en retard\", \"message\": \"La tâche '{{ $json.title }}' est échue. Veuillez la traiter.\", \"notification_type\": \"task_due\", \"related_task_id\": \"{{ $json.id }}\", \"action_url\": \"/dashboard/tasks\", \"priority\": \"{{ $json.priority }}\" }"
+            }
+          ]
+        }
+      },
+      "name": "Send Task Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 300]
+    }
+  ],
+  "connections": {
+    "Daily 9am Trigger": { "main": [[{ "node": "Fetch Due Tasks", "type": "main", "index": 0 }]] },
+    "Fetch Due Tasks": { "main": [[{ "node": "Split Tasks", "type": "main", "index": 0 }]] },
+    "Split Tasks": { "main": [[{ "node": "Send Task Reminder", "type": "main", "index": 0 }]] }
+  }
+}
