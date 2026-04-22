@@ -1,0 +1,118 @@
+{
+  "name": "EPS | Brevo Email Dispatcher",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eps-events",
+        "responseMode": "onReceived"
+      },
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.trigger }}",
+              "operation": "contains",
+              "value2": "committee.scheduled"
+            }
+          ]
+        }
+      },
+      "name": "Is Committee Event?",
+      "type": "n8n-nodes-base.if",
+      "position": [450, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.trigger }}",
+              "operation": "contains",
+              "value2": "committee.decision"
+            }
+          ]
+        }
+      },
+      "name": "Is Decision Event?",
+      "type": "n8n-nodes-base.if",
+      "position": [450, 400]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/committees?id=eq.{{ $json.data.committee_id }}&select=*,child:children(first_name,last_name),convener:users!committees_convened_by_fkey(full_name)",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" }
+          ]
+        }
+      },
+      "name": "Fetch Committee Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [650, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "api-key", "value": "={{ $env.BREVO_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"sender\": { \"email\": \"{{ $env.BREVO_SENDER_EMAIL }}\", \"name\": \"EPS Bab-Ray-An\" },\n  \"to\": {{ JSON.stringify($json.data.members.map(m => ({ email: m.email, name: m.full_name }))) }},\n  \"subject\": \"Commission convoquée — {{ $json[0].committee_type }} — {{ $json[0].child.first_name }} {{ $json[0].child.last_name }}\",\n  \"htmlContent\": \"<p>Bonjour,</p><p>Une commission <strong>{{ $json[0].committee_type }}</strong> concernant <strong>{{ $json[0].child.first_name }} {{ $json[0].child.last_name }}</strong> est convoquée le <strong>{{ $json[0].scheduled_at }}</strong>.</p><p>Convoquée par: {{ $json[0].convener.full_name }}</p><p><a href='{{ $env.APP_URL }}/dashboard/committees/{{ $json[0].id }}'>Accéder à la commission</a></p>\",\n  \"tags\": [\"committee\", \"scheduled\"]\n}"
+      },
+      "name": "Send Committee Email via Brevo",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.brevo.com/v3/smtp/email",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "api-key", "value": "={{ $env.BREVO_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"sender\": { \"email\": \"{{ $env.BREVO_SENDER_EMAIL }}\", \"name\": \"EPS Bab-Ray-An\" },\n  \"to\": {{ JSON.stringify($json.data.recipients) }},\n  \"subject\": \"Décision commission — {{ $json.data.child_name }}\",\n  \"htmlContent\": \"<p>La commission concernant <strong>{{ $json.data.child_name }}</strong> a rendu sa décision: <strong>{{ $json.data.decision_title }}</strong></p><p>Statut: {{ $json.data.decision_status }}</p><p><a href='{{ $env.APP_URL }}/dashboard/committees/{{ $json.data.committee_id }}'>Voir les détails</a></p>\",\n  \"tags\": [\"committee\", \"decision\"]\n}"
+      },
+      "name": "Send Decision Email via Brevo",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 400]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          { "node": "Is Committee Event?", "type": "main", "index": 0 },
+          { "node": "Is Decision Event?", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Is Committee Event?": { "main": [[{ "node": "Fetch Committee Data", "type": "main", "index": 0 }]] },
+    "Fetch Committee Data": { "main": [[{ "node": "Send Committee Email via Brevo", "type": "main", "index": 0 }]] },
+    "Is Decision Event?": { "main": [[{ "node": "Send Decision Email via Brevo", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  }
+}

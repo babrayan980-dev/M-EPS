@@ -1,0 +1,106 @@
+{
+  "name": "EPS | PVP Milestone Tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }]
+        }
+      },
+      "name": "Daily 8am Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/pvp_milestones?status=in.(todo,in_progress)&target_date=lte.{{ $today }}&select=*,life_project:life_projects(id,child_id,mentor_id,tenant_id)",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" }
+          ]
+        }
+      },
+      "name": "Fetch Overdue Milestones",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [{ "value1": "={{ $json.length }}", "operation": "larger", "value2": 0 }]
+        }
+      },
+      "name": "Any Overdue?",
+      "type": "n8n-nodes-base.if",
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Split Milestones",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/notifications",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"tenant_id\": \"{{ $json.life_project.tenant_id }}\", \"user_id\": \"{{ $json.life_project.mentor_id }}\", \"title\": \"Jalon PVP en retard\", \"message\": \"Le jalon '{{ $json.title }}' est en retard. Veuillez mettre à jour le statut.\", \"notification_type\": \"pvp_milestone\", \"action_url\": \"/dashboard/pvp/{{ $json.life_project_id }}\", \"priority\": \"high\" }"
+            }
+          ]
+        }
+      },
+      "name": "Notify Mentor",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1050, 200]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/life_projects?id=eq.{{ $json.life_project_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "body", "value": "={ \"status\": \"at_risk\" }" }
+          ]
+        }
+      },
+      "name": "Flag PVP At Risk",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1250, 200]
+    }
+  ],
+  "connections": {
+    "Daily 8am Trigger": { "main": [[{ "node": "Fetch Overdue Milestones", "type": "main", "index": 0 }]] },
+    "Fetch Overdue Milestones": { "main": [[{ "node": "Any Overdue?", "type": "main", "index": 0 }]] },
+    "Any Overdue?": { "main": [[{ "node": "Split Milestones", "type": "main", "index": 0 }]] },
+    "Split Milestones": { "main": [[{ "node": "Notify Mentor", "type": "main", "index": 0 }]] },
+    "Notify Mentor": { "main": [[{ "node": "Flag PVP At Risk", "type": "main", "index": 0 }]] }
+  }
+}

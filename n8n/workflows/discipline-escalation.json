@@ -1,0 +1,205 @@
+{
+  "name": "EPS | Discipline Escalation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "eps-events",
+        "responseMode": "onReceived",
+        "authentication": "headerAuth"
+      },
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "position": [250, 300],
+      "webhookId": "eps-events"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.trigger }}",
+              "operation": "equal",
+              "value2": "incident.created"
+            }
+          ]
+        }
+      },
+      "name": "Is Incident Created?",
+      "type": "n8n-nodes-base.if",
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.data.severity }}",
+              "operation": "equal",
+              "value2": "level_1"
+            }
+          ]
+        }
+      },
+      "name": "Level 1?",
+      "type": "n8n-nodes-base.if",
+      "position": [650, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.data.severity }}",
+              "operation": "equal",
+              "value2": "level_2"
+            }
+          ]
+        }
+      },
+      "name": "Level 2?",
+      "type": "n8n-nodes-base.if",
+      "position": [650, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/notifications",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "Prefer", "value": "return=minimal" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"tenant_id\": \"{{ $json.tenant_id }}\", \"user_id\": \"{{ $json.data.primary_educator_id }}\", \"title\": \"Incident Niveau 1 déclaré\", \"message\": \"Un incident de niveau 1 a été déclaré. Veuillez le traiter.\", \"notification_type\": \"incident_assigned\", \"related_incident_id\": \"{{ $json.data.incident_id }}\", \"action_url\": \"/dashboard/discipline/{{ $json.data.incident_id }}\", \"priority\": \"medium\" }"
+            }
+          ]
+        }
+      },
+      "name": "Notify Educator (L1)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 150]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/notifications",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "Prefer", "value": "return=minimal" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"tenant_id\": \"{{ $json.tenant_id }}\", \"user_id\": \"{{ $json.data.manager_id }}\", \"title\": \"Incident Niveau 2 — Action requise\", \"message\": \"Un incident de niveau 2 requiert votre attention. Coordination avec l'assistante sociale nécessaire.\", \"notification_type\": \"incident_escalated\", \"related_incident_id\": \"{{ $json.data.incident_id }}\", \"action_url\": \"/dashboard/discipline/{{ $json.data.incident_id }}\", \"priority\": \"high\" }"
+            }
+          ]
+        }
+      },
+      "name": "Notify Manager + SW (L2)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.APP_URL }}/api/webhooks/n8n",
+        "authentication": "genericCredentialType",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-webhook-secret", "value": "={{ $env.WEBHOOK_SECRET }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"workflow_name\": \"discipline-escalation\", \"tenant_id\": \"{{ $json.tenant_id }}\", \"status\": \"success\", \"child_id\": \"{{ $json.data.child_id }}\", \"related_resource_type\": \"incidents\", \"related_resource_id\": \"{{ $json.data.incident_id }}\", \"trigger_payload\": {{ $json }} }"
+            }
+          ]
+        }
+      },
+      "name": "Log Workflow Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/incidents?id=eq.{{ $json.data.incident_id }}",
+        "authentication": "genericCredentialType",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "={{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Authorization", "value": "Bearer {{ $env.SUPABASE_SERVICE_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "body",
+              "value": "={ \"status\": \"pending_committee\", \"escalated_to_committee\": true, \"escalated_at\": \"{{ $now }}\" }"
+            }
+          ]
+        }
+      },
+      "name": "Escalate to Committee (L3/L4)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 600]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": { "main": [[{ "node": "Is Incident Created?", "type": "main", "index": 0 }]] },
+    "Is Incident Created?": {
+      "main": [
+        [{ "node": "Level 1?", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Level 1?": {
+      "main": [
+        [{ "node": "Notify Educator (L1)", "type": "main", "index": 0 }],
+        [{ "node": "Level 2?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Level 2?": {
+      "main": [
+        [{ "node": "Notify Manager + SW (L2)", "type": "main", "index": 0 }],
+        [{ "node": "Escalate to Committee (L3/L4)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notify Educator (L1)": { "main": [[{ "node": "Log Workflow Run", "type": "main", "index": 0 }]] },
+    "Notify Manager + SW (L2)": { "main": [[{ "node": "Log Workflow Run", "type": "main", "index": 0 }]] },
+    "Escalate to Committee (L3/L4)": { "main": [[{ "node": "Log Workflow Run", "type": "main", "index": 0 }]] }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}
